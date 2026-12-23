@@ -926,6 +926,118 @@
     return { name: base + '.pdf', mime: 'application/pdf', blob: new Blob([makePDFPages([{ jpeg: jpeg, wpx: last.w, hpx: last.h, wmm: last.wmm, hmm: last.hmm }])], { type: 'application/pdf' }) };
   }
 
+  /* ---------- แบ่งแผ่นใหญ่ (A3 A2 A1 …) เป็น A4 หลายใบ ขนาดจริง 100% ---------- */
+  // ขอบกระดาษ A4 ที่เว้นไว้ 5 มม. = ขอบขาวของแผ่นใหญ่ที่ตัดทิ้ง 5 มม. (เนื้อหาเริ่มที่ 5.2 มม. ขึ้นไป) · ซ้อนกัน 8 มม. สำหรับทากาว
+  var TILE = { m: 5, ov: 8 };
+  function tilePlan(wmm, hmm) {
+    var cw = wmm - 2 * TILE.m, ch = hmm - 2 * TILE.m;
+    function plan(pw, ph) {
+      var aw = pw - 2 * TILE.m, ah = ph - 2 * TILE.m;
+      function count(len, a) { return Math.max(1, Math.ceil((len - TILE.ov) / (a - TILE.ov) - 1e-6)); }
+      var q = { pw: pw, ph: ph, aw: aw, ah: ah, cols: count(cw, aw), rows: count(ch, ah), cw: cw, ch: ch };
+      q.n = q.cols * q.rows; return q;
+    }
+    var a = plan(210, 297), b = plan(297, 210);
+    return b.n < a.n ? b : a; // แนวที่ใช้กระดาษน้อยกว่า
+  }
+  function canTile(wmm, hmm) { return wmm * hmm > 210 * 297 * 1.2 && tilePlan(wmm, hmm).n > 1; }
+  function newPage(wmm, hmm, pxmm) {
+    var cv = document.createElement('canvas'); cv.width = Math.round(wmm * pxmm); cv.height = Math.round(hmm * pxmm);
+    var c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+    return { cv: cv, c: c };
+  }
+  function drawTile(res, T, row, col) {
+    var k = res.w / res.wmm, pg = newPage(T.pw, T.ph, k), c = pg.c, m = TILE.m, ov = TILE.ov;
+    function px(v) { return Math.round(v * k); }
+    var sx = m + col * (T.aw - ov), sy = m + row * (T.ah - ov); // มุมซ้ายบนของช่องนี้บนแผ่นใหญ่ (มม.)
+    var w = Math.min(T.aw, res.wmm - m - sx), h = Math.min(T.ah, res.hmm - m - sy);
+    c.drawImage(res.cv, px(sx), px(sy), px(w), px(h), px(m), px(m), px(w), px(h));
+    var lastC = col === T.cols - 1, lastR = row === T.rows - 1, xr = m + T.aw - ov, yb = m + T.ah - ov;
+    c.strokeStyle = '#666'; c.lineWidth = Math.max(1, 0.15 * k);
+    function ln(x1, y1, x2, y2, dash) { c.setLineDash(dash ? [1.5 * k, 1 * k] : []); c.beginPath(); c.moveTo(x1 * k, y1 * k); c.lineTo(x2 * k, y2 * k); c.stroke(); c.setLineDash([]); }
+    // เส้นทึบซ้าย/บน = แนวตัด · เส้นประขวา/ล่าง = แนวที่ใบถัดไปวางทับ
+    if (col) ln(m, m, m, T.ph - m); if (row) ln(m, m, T.pw - m, m);
+    if (!lastC) ln(xr, m, xr, T.ph - m, true);
+    if (!lastR) ln(m, yb, T.pw - m, yb, true);
+    // ป้ายบอกใบ อยู่บนแถบทากาวหรือที่ว่าง จึงไม่บังแผนที่
+    var tips = [];
+    if (!lastC) tips.push('ใบขวาทับที่เส้นประ');
+    if (!lastR) tips.push('ใบล่างทับที่เส้นประ');
+    if (col || row) tips.push('ตัดตามเส้นทึบ' + (col ? 'ซ้าย' : '') + (col && row ? '/' : '') + (row ? 'บน' : ''));
+    var lab = 'ใบที่ ' + (row * T.cols + col + 1) + '/' + T.n + ' (แถว ' + (row + 1) + ' คอลัมน์ ' + (col + 1) + ') · ' + tips.join(' · ');
+    function label(x, y, rot) {
+      c.save(); c.translate(x * k, y * k); c.rotate(rot);
+      c.font = '700 ' + (2.6 * k).toFixed(1) + 'px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle';
+      c.fillStyle = '#fff'; c.fillRect(-1 * k, -2.2 * k, c.measureText(lab).width + 2 * k, 4.4 * k);
+      c.fillStyle = '#000'; c.fillText(lab, 0, 0); c.restore();
+    }
+    var freeB = T.ah - h, freeR = T.aw - w;
+    if (!lastR) label(m + 12, yb + 3.2, 0);
+    else if (!lastC) label(xr + 3.2, m + 12, Math.PI / 2);
+    else if (freeB >= 5) label(m + 12, m + h + 3, 0);
+    else if (freeR >= 5) label(m + w + 3, m + 12, Math.PI / 2);
+    return pg.cv;
+  }
+  // หน้าสุดท้าย: ผังการต่อแผ่น + ไม้บรรทัดตรวจขนาด
+  function drawTileGuide(res, T) {
+    var k = 150 / 25.4, pg = newPage(210, 297, k), c = pg.c;
+    function t(str, x, y, size, bold, align) { c.font = (bold ? '700 ' : '400 ') + (size * k).toFixed(1) + 'px ' + FONT; c.textAlign = align || 'left'; c.textBaseline = 'alphabetic'; c.fillStyle = '#000'; c.fillText(str, x * k, y * k); }
+    t('ผังการต่อแผ่น', 14, 20, 6.5, true);
+    t('แผ่นเต็ม ' + res.wmm + '×' + res.hmm + ' มม. = A4 ' + T.n + ' ใบ (' + T.rows + ' แถว × ' + T.cols + ' คอลัมน์)', 14, 27, 3.4);
+    ['1. พิมพ์ที่ขนาดจริง 100% (Actual size) ห้ามเลือกพอดีหน้า แล้ววัดไม้บรรทัดด้านล่างให้ได้ 100 มม.',
+      '2. ตัดขอบซ้าย/บนของแต่ละใบตามเส้นทึบ (ใบที่ไม่มีเส้นทึบไม่ต้องตัด)',
+      '3. ต่อทีละแถวจากซ้ายไปขวา: ทากาวแถบขวาของใบซ้าย วางใบถัดไปทับให้ขอบที่ตัดตรงเส้นประ',
+      '4. ต่อแถวล่างทับแถวบนแบบเดียวกัน ตรวจให้เส้นกริดต่อกันพอดี'].forEach(function (s0, i) { t(s0, 14, 36 + i * 6, 3.2); });
+    c.strokeStyle = '#000'; c.lineWidth = 0.3 * k; c.beginPath(); c.moveTo(14 * k, 70 * k); c.lineTo(114 * k, 70 * k);
+    for (var i = 0; i <= 10; i++) { c.moveTo((14 + i * 10) * k, 70 * k); c.lineTo((14 + i * 10) * k, (i % 5 ? 67.5 : 66) * k); } c.stroke();
+    t('0', 14, 74.5, 2.8, false, 'center'); t('50', 64, 74.5, 2.8, false, 'center'); t('100 มม.', 114, 74.5, 2.8, false, 'center');
+    var f = Math.min(182 / res.wmm, 200 / res.hmm), ox = (210 - res.wmm * f) / 2, oy = 82;
+    c.globalAlpha = 0.45; c.imageSmoothingQuality = 'high'; c.drawImage(res.cv, ox * k, oy * k, res.wmm * f * k, res.hmm * f * k); c.globalAlpha = 1;
+    c.lineWidth = 0.4 * k;
+    for (var r = 0; r < T.rows; r++) for (var q = 0; q < T.cols; q++) {
+      var x0 = TILE.m + q * (T.aw - TILE.ov), y0 = TILE.m + r * (T.ah - TILE.ov);
+      var x1 = q === T.cols - 1 ? res.wmm - TILE.m : x0 + T.aw - TILE.ov, y1 = r === T.rows - 1 ? res.hmm - TILE.m : y0 + T.ah - TILE.ov;
+      c.strokeStyle = '#c8102e'; c.strokeRect((ox + x0 * f) * k, (oy + y0 * f) * k, (x1 - x0) * f * k, (y1 - y0) * f * k);
+      var cx = ox + (x0 + x1) / 2 * f, cy = oy + (y0 + y1) / 2 * f;
+      c.beginPath(); c.arc(cx * k, cy * k, 6 * k, 0, 7); c.fillStyle = '#fff'; c.fill(); c.stroke();
+      t(String(r * T.cols + q + 1), cx, cy + 2.3, 6.5, true, 'center');
+    }
+    return pg.cv;
+  }
+  async function tileFile(res, onStatus) {
+    var T = tilePlan(res.wmm, res.hmm), pages = [], n = 0;
+    async function add(cv, w, h) { pages.push({ jpeg: await jpegOf(cv), wpx: cv.width, hpx: cv.height, wmm: w, hmm: h }); cv.width = cv.height = 0; }
+    for (var r = 0; r < T.rows; r++) for (var q = 0; q < T.cols; q++) {
+      onStatus('กำลังแบ่งใบที่ ' + (++n) + '/' + T.n + '…');
+      await new Promise(function (ok) { setTimeout(ok, 10); });
+      await add(drawTile(res, T, r, q), T.pw, T.ph);
+    }
+    var guide = drawTileGuide(res, T), thumb = guide.toDataURL('image/jpeg', 0.85);
+    await add(guide, 210, 297);
+    var name = safeName((res.plate ? 'แผ่นวัดมุม' : cfg.title) + '-1-' + (+cfg.scale / 1000) + 'k') + '-แบ่ง-A4-' + T.n + 'ใบ.pdf';
+    return { plan: T, thumb: thumb, file: { name: name, mime: 'application/pdf', blob: new Blob([makePDFPages(pages)], { type: 'application/pdf' }) } };
+  }
+  // ปุ่มแบ่ง: กดแล้วสร้างไฟล์ก่อน จากนั้นจึงกดบันทึก (iPhone ให้เปิดแผ่นแชร์ได้เฉพาะทันทีหลังแตะ)
+  function tileButton(res) {
+    var box = document.createElement('div'), row = document.createElement('div'), b = document.createElement('button'), T = tilePlan(res.wmm, res.hmm);
+    row.className = 'btnrow'; b.type = 'button'; b.className = 'btn'; b.id = 'pTile';
+    b.textContent = '✂ แบ่งเป็น A4 ' + T.n + ' ใบ (ต่อได้ขนาดจริง)';
+    row.appendChild(b); box.appendChild(row);
+    b.onclick = function () {
+      var lab = b.textContent; b.disabled = true;
+      tileFile(res, function (st) { b.textContent = st; }).then(function (o) {
+        row.style.display = 'none';
+        var r2 = document.createElement('div'), sv = document.createElement('button'), im = document.createElement('img'), nt = document.createElement('p');
+        r2.className = 'btnrow'; sv.type = 'button'; sv.className = 'btn'; sv.id = 'pTileSave'; sv.textContent = '⬇ บันทึก/พิมพ์ PDF A4 ' + o.plan.n + ' ใบ + ผังต่อแผ่น';
+        sv.onclick = function () { TrailExport.share(o.file).then(function (ok) { if (!ok) { TrailExport.download(o.file); ctx.toast('ดาวน์โหลดแล้ว: ' + o.file.name + ' (ดูในแอพไฟล์)'); } }).catch(function () { ctx.toast('บันทึกไฟล์ไม่สำเร็จ'); }); };
+        nt.className = 'note'; nt.textContent = 'พิมพ์บนกระดาษ A4 ที่ขนาดจริง 100% ตัดตามเส้นทึบ แล้ววางทับให้ตรงเส้นประ (ซ้อนกัน 8 มม.) หน้าสุดท้ายเป็นผังและไม้บรรทัดตรวจขนาด';
+        im.src = o.thumb; im.style.cssText = 'width:100%;border:1px solid #ccc;margin-top:8px';
+        r2.appendChild(sv); box.appendChild(r2); box.appendChild(nt); box.appendChild(im);
+      }).catch(function () { b.disabled = false; b.textContent = lab; ctx.toast('แบ่งแผ่นไม่สำเร็จ'); });
+    };
+    return box;
+  }
+
   /* ---------- แผงพิมพ์ ---------- */
   function opts(id, list, cur) {
     return '<select id="' + id + '" style="flex:1;min-width:0;font-size:16px;padding:8px;border:1px solid #ccc;border-radius:8px;background:#fff">' +
@@ -983,7 +1095,7 @@
       chk('fAns', 'เว้นเส้นให้เขียนคำตอบใต้โจทย์แต่ละข้อ', '', f('answerLines', false)) + '</details>';
 
     var h = fld('ชื่อแผ่น', '<input type="text" id="pTitle" style="' + INP + '">') +
-      fld('กระดาษ', opts('pPaper', paperList, cfg.paper)) +
+      fld('กระดาษ', opts('pPaper', paperList, cfg.paper)) + '<p class="note" id="pTileHint" style="margin:0 0 4px"></p>' +
       '<div class="field" id="pCustomPaper"><label style="flex:0 0 96px">ขนาดเอง (มม.)</label><input type="number" id="pCW" min="60" max="1500" style="' + INP + '"><span>×</span><input type="number" id="pCH" min="60" max="2000" style="' + INP + '"></div>' +
       fld('แนววาง', opts('pLand', [['0', 'แนวตั้ง'], ['1', 'แนวนอน']], cfg.land ? '1' : '0')) +
       fld('มาตราส่วน', opts('pScale', SCALES.map(function (s) { return [s, '1 : ' + s.toLocaleString('en-US')]; }).concat([['custom', 'กำหนดเอง 1 : …']]), scaleSel)) +
@@ -1100,6 +1212,13 @@
       $('pRealOpts').style.display = isSyn ? 'none' : '';
     }
     ['pPaper', 'pScale', 'pBase'].forEach(function (id) { $(id).onchange = syncVis; });
+    function tileHint() {
+      var d = paperMM({ paper: $('pPaper').value, land: $('pLand').value === '1', cw: $('pCW').value, ch: $('pCH').value }), on = canTile(d[0], d[1]);
+      $('pTileHint').style.display = on ? '' : 'none';
+      if (on) $('pTileHint').textContent = '✂ มีแค่เครื่องพิมพ์ A4? กดสร้างแผนที่ก่อน แล้วกดปุ่ม "แบ่งเป็น A4" ใต้ภาพ ใช้ A4 ' + tilePlan(d[0], d[1]).n + ' ใบ';
+    }
+    ['pPaper', 'pLand', 'pCW', 'pCH'].forEach(function (id) { $(id).addEventListener('change', tileHint); });
+    tileHint();
     $('pBase').addEventListener('change', function () { if (this.value === 'trail' && +$('pFade').value < 90) { $('pFade').value = 100; $('pFadeV').textContent = '100%'; } });
     syncVis();
     function readCfg() {
@@ -1163,6 +1282,7 @@
         row.className = 'btnrow';
         fileButtons(row, 'map', res.key ? 'แผนที่ ' : '');
         $('pOut').appendChild(row);
+        if (canTile(res.wmm, res.hmm)) $('pOut').appendChild(tileButton(res));
         if (res.world && window.TrailSyn3D) {
           var row3d = document.createElement('div'); row3d.className = 'btnrow';
           var b3d = document.createElement('button'); b3d.className = 'btn'; b3d.id = 'p3d'; b3d.textContent = '⛰ ดูภาพ 3 มิติ ของแผนที่นี้';

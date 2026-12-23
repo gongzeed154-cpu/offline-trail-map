@@ -25,6 +25,7 @@ var SHELL_FILES = [
   './projects.js',
   './structs.js',
   './tac.js',
+  './los.js',
   './symbols.js',
   './lock.js',
   './rec.js',

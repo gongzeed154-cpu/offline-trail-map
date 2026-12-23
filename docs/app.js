@@ -229,6 +229,10 @@
       map: function () { return map; }, toast: toast, closeSheet: closeSheet,
       openSheet: function (k) { if (sheetKind) closeSheet(); openSheet(k); }
     });
+    TrailLos.init({
+      map: function () { return map; }, toast: toast, closeSheet: closeSheet, prefs: prefs,
+      openSheet: function (k) { if (sheetKind) closeSheet(); openSheet(k); }
+    });
     TrailTac.init({
       map: function () { return map; }, toast: toast, closeSheet: closeSheet,
       openSheet: function (k) { if (sheetKind) closeSheet(); openSheet(k); }
@@ -442,6 +446,7 @@
   function onMapClick(e) {
     var tg = e.originalEvent && e.originalEvent.target;
     if (tg && tg.closest && tg.closest('.symmark, .tacpt')) return;
+    if (TrailLos.handleClick(e)) return;
     if (TrailTac.handleDraw(e)) return;
     if (TrailNav.handleClick(e)) return;
     if (TrailStruct.handleClick(e)) return;
@@ -1068,7 +1073,7 @@
     sheetKind = kind;
     var sh = $('sheet');
     sh.hidden = false;
-    var title = kind === 'layers' ? 'ชั้นแผนที่และหน้าจอ' : kind === 'grid' ? 'พิกัดและตารางกริด' : kind === 'special' ? 'หมวดพิเศษ' : kind === 'route' ? 'เส้นทางและนำทาง' : kind === 'sky' ? 'ดวงดาวนำทาง' : kind === 'mil' ? 'สัญลักษณ์ทหารและพิมพ์แผนที่ฝึก' : kind === 'zoom' ? 'การซูมและมาตราส่วน' : kind === 'struct' ? 'สร้างตึก/สถานโบราณ 3 มิติ' : kind === 'tac' ? 'กราฟิกบนแผนที่ (PL · AXIS · OBJ · NAI/TAI)' : kind === 'proj' ? 'งาน (เส้นทาง · สัญลักษณ์ · หมุด · สิ่งปลูกสร้าง)' : kind === 'snd' ? 'ฟังเสียง (วิเคราะห์ชนิดและระยะ)' : kind === 'wind' ? 'ทิศทางและความเร็วลม' : kind === 'jump' ? 'โหมดโดดร่ม (วางแผน/ฝึก)' : kind === 'search' ? 'ค้นหา' : kind === 'v3d' ? 'มุมมอง 3D' : kind === 'rec' ? 'บันทึกการเดินทาง' : kind === 'team' ? 'ทีมเดินป่า' : 'วัดมุมด้วยแผ่นวัดมุม';
+    var title = kind === 'layers' ? 'ชั้นแผนที่และหน้าจอ' : kind === 'grid' ? 'พิกัดและตารางกริด' : kind === 'special' ? 'หมวดพิเศษ' : kind === 'route' ? 'เส้นทางและนำทาง' : kind === 'sky' ? 'ดวงดาวนำทาง' : kind === 'mil' ? 'สัญลักษณ์ทหารและพิมพ์แผนที่ฝึก' : kind === 'zoom' ? 'การซูมและมาตราส่วน' : kind === 'struct' ? 'สร้างตึก/สถานโบราณ 3 มิติ' : kind === 'tac' ? 'กราฟิกบนแผนที่ (PL · AXIS · OBJ · NAI/TAI)' : kind === 'terr' ? 'ความชันและแนวสายตา' : kind === 'proj' ? 'งาน (เส้นทาง · สัญลักษณ์ · หมุด · สิ่งปลูกสร้าง)' : kind === 'snd' ? 'ฟังเสียง (วิเคราะห์ชนิดและระยะ)' : kind === 'wind' ? 'ทิศทางและความเร็วลม' : kind === 'jump' ? 'โหมดโดดร่ม (วางแผน/ฝึก)' : kind === 'search' ? 'ค้นหา' : kind === 'v3d' ? 'มุมมอง 3D' : kind === 'rec' ? 'บันทึกการเดินทาง' : kind === 'team' ? 'ทีมเดินป่า' : 'วัดมุมด้วยแผ่นวัดมุม';
     sh.innerHTML = '<div class="shead"><h3></h3><button id="sheetClose">ปิด</button></div><div id="sheetBody"></div>';
     sh.querySelector('h3').textContent = title;
     $('sheetClose').onclick = closeSheet;
@@ -1082,6 +1087,7 @@
     else if (kind === 'proj') TrailProj.renderSheet($('sheetBody'));
     else if (kind === 'struct') TrailStruct.renderSheet($('sheetBody'));
     else if (kind === 'tac') TrailTac.renderSheet($('sheetBody'));
+    else if (kind === 'terr') TrailLos.renderSheet($('sheetBody'));
     else if (kind === 'zoom') renderZoomSheet();
     else if (kind === 'snd') TrailSound.renderSheet($('sheetBody'));
     else if (kind === 'wind') TrailWind.renderSheet($('sheetBody'));
@@ -1635,6 +1641,7 @@
     $('toolProt').onclick = function () { openSheet('prot'); };
     $('toolStruct').onclick = function () { TrailStruct.resetEdit(); openSheet('struct'); };
     $('toolTac').onclick = function () { TrailTac.reset(); openSheet('tac'); };
+    $('toolTerr').onclick = function () { TrailLos.cancelPick(); openSheet('terr'); };
     $('toolSpecial').onclick = function () { openSheet('special'); };
     $('toolRoute').onclick = function () { openSheet('route'); };
     $('searchBtn').onclick = function () { openSheet('search'); };

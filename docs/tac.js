@@ -374,6 +374,13 @@
     active: function () { return !!draw || !!edit; },
     items: function () { return items; }, label: function (x) { return label(x) || typeOf(x).name; },
     commit: external, zoomTo: zoomTo,
+    // สำหรับหน้าพิมพ์: รูปที่แสดงอยู่ พร้อมสีและจุดวางชื่อ (พิกัด [lng, lat])
+    shapes: function () {
+      return items.filter(function (it) { return visible(it) && it.pts && it.pts.length; }).map(function (it) {
+        var s = shape(it), t = typeOf(it);
+        return { type: it.type, name: t.name, mode: t.mode, color: it.color || t.c, dash: !!t.dash, line: s.line, area: s.area, labels: s.labels, text: s.text };
+      });
+    },
     removeItem: function (id) { items = items.filter(function (x) { return x.id !== id; }); external(); },
     addRaw: function (arr) { arr.forEach(function (x) { items.push(x); }); external(); }
   };

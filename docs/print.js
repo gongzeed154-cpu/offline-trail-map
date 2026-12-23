@@ -3,7 +3,9 @@
   var G = TrailGeo;
   var C = TrailCommon;
   var KEY = 'trail_print_v1';
-  var PAPERS = { A6: [105, 148], A5: [148, 210], A4: [210, 297], A3: [297, 420], A2: [420, 594], A1: [594, 841], A0: [841, 1189], B5: [176, 250], B4: [250, 353], Letter: [216, 279] };
+  // 'A3 (ต่อ A4 2 ใบ)': สั้นกว่า A3 18 มม. = พื้นที่พิมพ์ของ A4 แนวนอน 2 ใบ (2×200 − ซ้อน 8 + ขอบ 10) มาตราส่วนไม่เปลี่ยน
+  var A3_2 = 'A3 ต่อ A4 2 ใบ';
+  var PAPERS = { A6: [105, 148], A5: [148, 210], A4: [210, 297], A3: [297, 420], 'A3 ต่อ A4 2 ใบ': [297, 402], A2: [420, 594], A1: [594, 841], A0: [841, 1189], B5: [176, 250], B4: [250, 353], Letter: [216, 279] };
   var SCALES = [1000, 2500, 5000, 10000, 11250, 12500, 25000, 50000, 100000, 250000];
   var FONT = '"Sarabun","Noto Sans Thai",-apple-system,sans-serif';
   var BARS = [[100, 25], [200, 50], [500, 100], [1000, 250], [2000, 500], [2500, 500], [4000, 1000], [5000, 1000], [8000, 2000], [10000, 2000], [20000, 5000], [25000, 5000], [40000, 10000], [50000, 10000]];
@@ -1215,7 +1217,7 @@
     function tileHint() {
       var d = paperMM({ paper: $('pPaper').value, land: $('pLand').value === '1', cw: $('pCW').value, ch: $('pCH').value }), on = canTile(d[0], d[1]);
       $('pTileHint').style.display = on ? '' : 'none';
-      if (on) $('pTileHint').textContent = '✂ มีแค่เครื่องพิมพ์ A4? กดสร้างแผนที่ก่อน แล้วกดปุ่ม "แบ่งเป็น A4" ใต้ภาพ ใช้ A4 ' + tilePlan(d[0], d[1]).n + ' ใบ';
+      if (on) $('pTileHint').textContent = '✂ มีแค่เครื่องพิมพ์ A4? กดสร้างแผนที่ก่อน แล้วกดปุ่ม "แบ่งเป็น A4" ใต้ภาพ ใช้ A4 ' + tilePlan(d[0], d[1]).n + ' ใบ' + ($('pPaper').value === 'A3' ? ' · อยากใช้แค่ 2 ใบ เลือกกระดาษ "' + A3_2 + '"' : '');
     }
     ['pPaper', 'pLand', 'pCW', 'pCH'].forEach(function (id) { $(id).addEventListener('change', tileHint); });
     tileHint();

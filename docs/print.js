@@ -8,7 +8,7 @@
   var FONT = '"Sarabun","Noto Sans Thai",-apple-system,sans-serif';
   var BARS = [[100, 25], [200, 50], [500, 100], [1000, 250], [2000, 500], [2500, 500], [4000, 1000], [5000, 1000], [8000, 2000], [10000, 2000], [20000, 5000], [25000, 5000], [40000, 10000], [50000, 10000]];
 
-  var cfg = { title: 'แบบฝึกอ่านพิกัดกริด', paper: 'A4', land: false, scale: 50000, grid: 'auto', style: 'lines', center: '', cfmt: 'mgrs', base: 'none', fade: 55, sym: true, routes: true, dpi: 150, cw: 210, ch: 297, scaleCustom: 0, foot: {}, syn: null, color: 'color', gridColor: '', labelColor: '', marks: [], marksName: true };
+  var cfg = { title: 'แบบฝึกอ่านพิกัดกริด', paper: 'A4', land: false, scale: 50000, grid: 'auto', style: 'lines', center: '', cfmt: 'mgrs', base: 'none', fade: 55, sym: true, routes: true, dpi: 150, cw: 210, ch: 297, scaleCustom: 0, foot: {}, syn: null, color: 'color', gridColor: '', labelColor: '', marks: [], marksName: true, cfmt2: '', grid2Style: 'lines', grid2Color: '' };
   var ctx = null;
   var last = null;
   var busy = false;
@@ -37,10 +37,21 @@
     c.restore();
   }
   var lastFrame = null;
+  // พิมพ์พิกัด 2 แบบพร้อมกัน: แบบที่ 2 ต้องเป็นอีกตระกูลหนึ่ง (กริด UTM/MGRS คู่กับ ละติจูด-ลองจิจูด)
+  var GRID2_COLOR = '#1f5fbf';
+  function isGeoFmt(f) { return f === 'dms' || f === 'dm' || f === 'dd'; }
+  function secondFmt(o) { return G.FORMATS.indexOf(o.cfmt2) >= 0 && isGeoFmt(o.cfmt2) !== isGeoFmt(o.cfmt || 'mgrs') ? o.cfmt2 : ''; }
+  function gridStep(o) { return o.grid === 'auto' ? autoGrid(o.scale) : parseInt(o.grid, 10); }
+  // ที่ว่างนอกกรอบสำหรับตัวเลขพิกัด (มม.): x = ซ้าย/ขวา, y = บน/ล่าง · พิมพ์ 2 แบบต้องเผื่อตัวเลขวงนอกอีกชั้น
+  function labelRoom(o) {
+    if (!secondFmt(o)) return { x: 6, y: 6, geoX: 1.2, geoT: 1.6, geoB: 4.2 };
+    var I = gridStep(o), w = I >= 1000 ? 8 : I >= 100 && I % 100 === 0 ? 10.5 : 12.5; // ความกว้างตัวเลขกริดตัวแรก
+    return { x: w + 3, y: 10, geoX: w + 1.2, geoT: 5.4, geoB: 8 };
+  }
   // ขนาดกรอบแผนที่บนกระดาษ (มม.) ใช้ค่าจากการสร้างครั้งล่าสุดถ้ากระดาษเดียวกัน ไม่งั้นประมาณ (ขอบ 12 มม. หัว 21 มม. รายละเอียดด้านล่าง ~30 มม.)
   function frameMM(o) {
-    if (lastFrame && lastFrame.paper === o.paper && lastFrame.land === o.land && (o.paper !== 'custom' || (lastFrame.cw === o.cw && lastFrame.ch === o.ch))) return [lastFrame.wmm, lastFrame.hmm];
-    var P = paperMM(o); return [P[0] - 24, P[1] - 21 - 40];
+    if (lastFrame && lastFrame.paper === o.paper && lastFrame.land === o.land && lastFrame.room === labelRoom(o).x && (o.paper !== 'custom' || (lastFrame.cw === o.cw && lastFrame.ch === o.ch))) return [lastFrame.wmm, lastFrame.hmm];
+    var P = paperMM(o), R = labelRoom(o); return [P[0] - 12 - 2 * R.x, P[1] - 49 - 2 * R.y];
   }
   // เลือกพื้นที่บนแผนที่: กรอบสี่เหลี่ยมขนาดเท่าพื้นที่จริงที่จะพิมพ์ (ตามกระดาษและมาตราส่วน) อยู่กลางจอ ลากแผนที่ให้กรอบครอบพื้นที่ แล้วกดใช้
   function pickArea(o, onDone) {
@@ -354,7 +365,8 @@
     var fo = Object.assign({ bar: true, north: true, grid: true, corners: true, credit: true, interval: true, legend: true, key: true, student: false, questions: '', answerLines: false }, o.foot || {});
 
     // ขอบ: M = ระยะขอบกระดาษ, L = ที่ว่างสำหรับตัวเลขกริดนอกกรอบ, HD = หัวกระดาษ
-    var M = 6, L = 6, HD = 9, contentWmm = wmm - 2 * (M + L);
+    var room = labelRoom(o), M = 6, L = room.y, LX = room.x, HD = 9, contentWmm = wmm - 2 * (M + LX);
+    var cf2 = secondFmt(o);
     function wrap(str, sizeMM, maxWmm, bold) { // ตัดบรรทัดตามความกว้าง (ภาษาไทยไม่มีช่องว่าง ตัดตามตัวอักษร ไม่ทิ้งสระ/วรรณยุกต์ไว้ต้นบรรทัด)
       c.font = (bold ? '700 ' : '400 ') + mm(sizeMM).toFixed(1) + 'px ' + FONT;
       var maxPx = mm(maxWmm), clusters = [];
@@ -367,7 +379,7 @@
     // รายการส่วนท้ายที่เลือก: คำนวณความสูงก่อน เพื่อให้เหลือพื้นที่แผนที่ที่เหลือ
     var rows = [];
     var credit = !!fo.credit && (syn || o.base === 'topo' || o.base === 'sat' || o.base === 'paper' || o.base === 'trail');
-    var nNotes = (fo.grid ? 1 : 0) + (fo.corners ? 1 : 0) + (syn && fo.interval ? 1 : 0) + (credit ? 1 : 0);
+    var nNotes = (fo.grid ? 1 : 0) * (cf2 ? 2 : 1) + (fo.corners ? 1 : 0) * (cf2 ? 2 : 1) + (syn && fo.interval ? 1 : 0) + (credit ? 1 : 0);
     if (fo.bar || fo.north) rows.push({ h: 15, draw: function (y) { drawBarNorth(y); } });
     if (nNotes) rows.push({ h: nNotes * 3.4 + 1.2, draw: function (y) { drawNotes(y); } });
     var legendCols = Math.max(1, Math.floor(contentWmm / 52)), legendCount = syn && fo.legend ? TrailSynDraw.legend(o, null).length : 0;
@@ -378,9 +390,9 @@
     if (fo.student) rows.push({ h: 11, draw: function (y) { drawStudent(y); } });
     var footH = rows.reduce(function (a, r) { return a + r.h; }, 0);
 
-    var fx = Math.round(mm(M + L)), fy = Math.round(mm(M + HD + L));
-    var fw = Math.round(W - 2 * mm(M + L)), fh = Math.round(H - mm(M + HD + L) - mm(L + 4 + footH + M));
-    lastFrame = { wmm: fw / pxmm, hmm: fh / pxmm, paper: o.paper, land: o.land, cw: o.cw, ch: o.ch };
+    var fx = Math.round(mm(M + LX)), fy = Math.round(mm(M + HD + L));
+    var fw = Math.round(W - 2 * mm(M + LX)), fh = Math.round(H - mm(M + HD + L) - mm(L + 4 + footH + M));
+    lastFrame = { wmm: fw / pxmm, hmm: fh / pxmm, paper: o.paper, land: o.land, cw: o.cw, ch: o.ch, room: room.x };
     if (fw < 100 || fh < 100) throw new Error('กระดาษเล็กเกินไปสำหรับรายละเอียดด้านล่างที่เลือก ลดตัวเลือกด้านล่างหรือเลือกกระดาษใหญ่ขึ้น');
     var mpp = (o.scale / 1000) / pxmm; // เมตรต่อพิกเซล
     var cl = o.center ? G.parsePoint(o.center) : null;
@@ -416,20 +428,26 @@
     else if (o.base !== 'none') await drawBase(c, o, g, onStatus);
 
     // กริด
-    var I = o.grid === 'auto' ? autoGrid(o.scale) : parseInt(o.grid, 10);
+    var I = gridStep(o);
     var Emin = g.E0 - (fw / 2) * mpp, Emax = g.E0 + (fw / 2) * mpp, Nmin = g.N0 - (fh / 2) * mpp, Nmax = g.N0 + (fh / 2) * mpp;
     var kE0 = Math.ceil(Emin / I), kE1 = Math.floor(Emax / I), kN0 = Math.ceil(Nmin / I), kN1 = Math.floor(Nmax / I);
     function xOf(e) { return g.cx + (e - g.E0) / mpp; }
     function yOf(n) { return g.cy - (n - g.N0) / mpp; }
 
     // เมื่อเลือกรูปแบบพิกัดเป็นองศา ใช้เส้นละติจูด/ลองจิจูดแทนกริด UTM (ช่วงเส้นเลือกอัตโนมัติตามสเกล ให้เส้นห่างกันอย่างน้อย ~20 มม.)
-    var geo = cf === 'dms' || cf === 'dm' || cf === 'dd';
+    // ถ้าเลือกพิมพ์ 2 แบบ วาดทั้งสองกริด: แบบที่ 2 เป็นเส้นประคนละสี ตัวเลของศาอยู่วงนอก
+    var gf = isGeoFmt(cf) ? cf : isGeoFmt(cf2) ? cf2 : '', geo = !!gf, utm = !isGeoFmt(cf) || !!cf2;
+    var LW = Math.max(1, mm(syn ? 0.13 : (o.style === 'lines' ? 0.25 : 0.2)));
+    var S1 = { line: o.gridColor || (syn ? 'rgba(25,40,80,0.85)' : 'rgba(20,20,20,0.9)'), label: o.labelColor, style: o.style, dash: [] };
+    var S2 = { line: o.grid2Color || GRID2_COLOR, label: o.grid2Color || GRID2_COLOR, style: o.grid2Style || 'lines', dash: [mm(2), mm(1.2)] };
+    var geoS = isGeoFmt(cf) ? S1 : S2, utmS = isGeoFmt(cf) ? S2 : S1;
+    function useGrid(S) { c.strokeStyle = S.line; c.lineWidth = LW; c.setLineDash(S.style === 'lines' ? S.dash : []); }
     var gs = null;
     function angLabel(v, isLat, step) {
       var hemi = isLat ? (v >= 0 ? 'N' : 'S') : (v >= 0 ? 'E' : 'W'), a = Math.abs(v);
       function p2(n) { return (n < 10 ? '0' : '') + n; }
-      if (cf === 'dd') return a.toFixed(Math.max(0, Math.ceil(-Math.log10(step / 3600) - 1e-9))) + '°' + hemi;
-      if (cf === 'dm') {
+      if (gf === 'dd') return a.toFixed(Math.max(0, Math.ceil(-Math.log10(step / 3600) - 1e-9))) + '°' + hemi;
+      if (gf === 'dm') {
         var dec = step % 60 === 0 ? 0 : Math.max(1, Math.ceil(-Math.log10(step / 60) - 1e-9));
         var tm = Math.round(a * 60 * Math.pow(10, dec)) / Math.pow(10, dec), dd0 = Math.floor(tm / 60 + 1e-9), mm0 = tm - dd0 * 60;
         return dd0 + '°' + (mm0 < 10 ? '0' : '') + mm0.toFixed(dec) + '′' + hemi;
@@ -440,8 +458,8 @@
       return d1 + '°' + p2(m1) + '′' + p2(s1) + '″' + hemi;
     }
     function stepName(st) {
-      if (cf === 'dd') return +(st / 3600).toFixed(4) + '°';
-      if (cf === 'dm') return +(st / 60).toFixed(3) + '′';
+      if (gf === 'dd') return +(st / 3600).toFixed(4) + '°';
+      if (gf === 'dm') return +(st / 60).toFixed(3) + '′';
       return st >= 3600 ? st / 3600 + '°' : st >= 60 ? st / 60 + '′' : st + '″';
     }
     function crossAt(pts, axis, val) { // จุดที่เส้นตัดแกน (axis 0 = x, 1 = y) ที่ค่า val คืนค่าอีกแกนหนึ่ง
@@ -455,8 +473,8 @@
       var cLL = [G.fromUTM(g.zone, g.north, Emin, Nmin), G.fromUTM(g.zone, g.north, Emax, Nmin), G.fromUTM(g.zone, g.north, Emin, Nmax), G.fromUTM(g.zone, g.north, Emax, Nmax)];
       var latMin = Math.min.apply(null, cLL.map(function (q) { return q.lat; })), latMax = Math.max.apply(null, cLL.map(function (q) { return q.lat; }));
       var lngMin = Math.min.apply(null, cLL.map(function (q) { return q.lng; })), lngMax = Math.max.apply(null, cLL.map(function (q) { return q.lng; }));
-      var ladder = cf === 'dms' ? [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
-        : cf === 'dm' ? [6, 12, 30, 60, 120, 300, 600, 900, 1800, 3600] : [3.6, 7.2, 18, 36, 72, 180, 360, 720, 1800, 3600];
+      var ladder = gf === 'dms' ? [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+        : gf === 'dm' ? [6, 12, 30, 60, 120, 300, 600, 900, 1800, 3600] : [3.6, 7.2, 18, 36, 72, 180, 360, 720, 1800, 3600];
       var stepSec = ladder[ladder.length - 1];
       for (var li = 0; li < ladder.length; li++) {
         if (ladder[li] * 30.87 * (1000 / o.scale) * Math.cos(cl.lat * Math.PI / 180) >= 20) { stepSec = ladder[li]; break; }
@@ -486,12 +504,13 @@
       });
     }
     function drawGeoGrid() {
+      useGrid(geoS);
       c.beginPath();
-      if (o.style === 'lines') {
+      if (geoS.style === 'lines') {
         gs.lats.concat(gs.lngs).forEach(function (ln) {
           ln.pts.forEach(function (q, i) { if (i) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); });
         });
-      } else {
+      } else if (geoS.style === 'cross') {
         var cr2 = mm(2.5);
         gs.lats.forEach(function (la) {
           gs.lngs.forEach(function (lo) {
@@ -501,6 +520,7 @@
         });
       }
       c.stroke();
+      c.setLineDash([]);
       c.lineWidth = Math.max(1, mm(0.25));
       c.beginPath();
       var tk2 = mm(2.2);
@@ -514,13 +534,13 @@
     }
     function drawGeoLabels() {
       gs.labels.forEach(function (lb) {
-        if (lb.side === 'T') text(lb.str, lb.pos, fy - mm(1.6), 2.6, false, 'center', o.labelColor);
-        else if (lb.side === 'B') text(lb.str, lb.pos, fy + fh + mm(4.2), 2.6, false, 'center', o.labelColor);
+        if (lb.side === 'T') text(lb.str, lb.pos, fy - mm(room.geoT), 2.6, false, 'center', geoS.label);
+        else if (lb.side === 'B') text(lb.str, lb.pos, fy + fh + mm(room.geoB), 2.6, false, 'center', geoS.label);
         else {
           c.save();
-          c.translate(lb.side === 'L' ? fx - mm(1.2) : fx + fw + mm(1.2), lb.pos);
+          c.translate(lb.side === 'L' ? fx - mm(room.geoX) : fx + fw + mm(room.geoX), lb.pos);
           c.rotate(lb.side === 'L' ? -Math.PI / 2 : Math.PI / 2);
-          text(lb.str, 0, 0, 2.6, false, 'center', o.labelColor);
+          text(lb.str, 0, 0, 2.6, false, 'center', geoS.label);
           c.restore();
         }
       });
@@ -528,17 +548,15 @@
 
     c.save();
     c.beginPath(); c.rect(fx, fy, fw, fh); c.clip();
-    c.strokeStyle = o.gridColor || (syn ? 'rgba(25,40,80,0.85)' : 'rgba(20,20,20,0.9)');
-    c.lineWidth = Math.max(1, mm(syn ? 0.13 : (o.style === 'lines' ? 0.25 : 0.2)));
     var k, kk;
-    if (geo) {
-      drawGeoGrid();
-    } else if (o.style === 'lines') {
+    if (geo) drawGeoGrid();
+    if (utm) useGrid(utmS);
+    if (utm && utmS.style === 'lines') {
       c.beginPath();
       for (k = kE0; k <= kE1; k++) { var x = xOf(k * I); c.moveTo(x, fy); c.lineTo(x, fy + fh); }
       for (kk = kN0; kk <= kN1; kk++) { var y = yOf(kk * I); c.moveTo(fx, y); c.lineTo(fx + fw, y); }
       c.stroke();
-    } else {
+    } else if (utm && utmS.style === 'cross') {
       c.beginPath();
       var cr = mm(2.5);
       for (k = kE0; k <= kE1; k++) {
@@ -549,8 +567,9 @@
       }
       c.stroke();
     }
+    c.setLineDash([]);
     // เลขกริดตัวใหญ่ในแผนที่ (แบบแผนที่ทหาร) เฉพาะแผนที่สมมุติที่กริดห่าง 1 กม. ขึ้นไป
-    if (syn && !geo && I >= 1000 && o.style === 'lines') {
+    if (syn && utm && I >= 1000 && utmS.style === 'lines') {
       c.save(); c.font = '700 ' + mm(4.2).toFixed(1) + 'px ' + (TrailSynDraw.FONT || 'sans-serif'); c.fillStyle = 'rgba(15,15,25,.82)'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = mm(0.8); c.strokeStyle = 'rgba(226,237,232,.8)'; c.lineJoin = 'round';
       function two(v) { var n = Math.round(v / 1000) % 100; return (n < 10 ? '0' : '') + n; }
       // วางเลขไว้กลางช่องระหว่างเส้นกริดอีกแนว (ไม่ให้เลขแนวตั้งกับแนวนอนชนกันที่จุดตัด)
@@ -565,8 +584,8 @@
       c.restore();
     }
     // ขีดสั้นที่ขอบกรอบ (กริด UTM)
-    if (!geo) {
-    c.lineWidth = Math.max(1, mm(0.25));
+    if (utm) {
+    c.strokeStyle = utmS.line; c.lineWidth = Math.max(1, mm(0.25));
     c.beginPath();
     var tk = mm(2.2);
     for (k = kE0; k <= kE1; k++) { var xt = xOf(k * I); c.moveTo(xt, fy); c.lineTo(xt, fy + tk); c.moveTo(xt, fy + fh); c.lineTo(xt, fy + fh - tk); }
@@ -623,27 +642,33 @@
     c.strokeStyle = '#000'; c.lineWidth = mm(0.5);
     c.strokeRect(fx, fy, fw, fh);
     if (geo) drawGeoLabels();
-    else for (k = kE0; k <= kE1; k++) {
+    if (utm) for (k = kE0; k <= kE1; k++) {
       var first = k === kE0;
       var lt = gridLabel(k * I, I, first), xx = xOf(k * I);
-      text(lt, xx, fy - mm(1.6), first ? 3 : 2.6, first, 'center', o.labelColor);
-      text(lt, xx, fy + fh + mm(4.2), first ? 3 : 2.6, first, 'center', o.labelColor);
+      text(lt, xx, fy - mm(1.6), first ? 3 : 2.6, first, 'center', utmS.label);
+      text(lt, xx, fy + fh + mm(4.2), first ? 3 : 2.6, first, 'center', utmS.label);
     }
-    if (!geo) for (kk = kN0; kk <= kN1; kk++) {
+    if (utm) for (kk = kN0; kk <= kN1; kk++) {
       var firstN = kk === kN0;
       var ln = gridLabel(kk * I, I, firstN), yy = yOf(kk * I);
-      text(ln, fx - mm(1), yy + mm(0.9), firstN ? 3 : 2.6, firstN, 'right', o.labelColor);
-      text(ln, fx + fw + mm(1), yy + mm(0.9), firstN ? 3 : 2.6, firstN, 'left', o.labelColor);
+      text(ln, fx - mm(1), yy + mm(0.9), firstN ? 3 : 2.6, firstN, 'right', utmS.label);
+      text(ln, fx + fw + mm(1), yy + mm(0.9), firstN ? 3 : 2.6, firstN, 'left', utmS.label);
     }
 
     // หัวกระดาษ
+    function both(q) { return G.formatPoint(q.lat, q.lng, cf) + (cf2 ? ' = ' + G.formatPoint(q.lat, q.lng, cf2) : ''); }
     var sw = G.fromUTM(g.zone, g.north, Emin, Nmin), ne = G.fromUTM(g.zone, g.north, Emax, Nmax);
     var conv = G.convergence(cl.lat, cl.lng), decl = (ctx.prefs && ctx.prefs.decl) || 0;
     text(o.title || 'แผนที่ฝึก', mm(M), mm(M + 5), 6, true, 'left');
     text('1 : ' + o.scale.toLocaleString('en-US'), W - mm(M), mm(M + 5), 6, true, 'right');
-    text((syn ? 'แผนที่สมมุติเพื่อการสอน · ' : '') + 'UTM ' + g.zone + G.bandOf(cl.lat) + ' · WGS84 · ศูนย์กลาง ' + G.formatPoint(cl.lat, cl.lng, cf) + ' · ' + (geo ? 'เส้นพิกัดทุก ' + stepName(gs.step) : 'กริดทุก ' + fmtLen(I)) +
-      (syn && world ? ' · เส้นชั้นความสูงทุก ' + world.interval + ' ม.' : ''),
-      mm(M), mm(M + 9), 2.7, false, 'left', '#333');
+    var stepTxt = [];
+    if (utm) stepTxt.push('กริดทุก ' + fmtLen(I));
+    if (geo) stepTxt.push('เส้นพิกัดทุก ' + stepName(gs.step));
+    var sub = (syn ? 'แผนที่สมมุติเพื่อการสอน · ' : '') + 'UTM ' + g.zone + G.bandOf(cl.lat) + ' · WGS84 · ศูนย์กลาง ' + both(cl) + ' · ' + stepTxt.join(' · ') +
+      (syn && world ? ' · เส้นชั้นความสูงทุก ' + world.interval + ' ม.' : ''), subSz = 2.7;
+    c.font = '400 ' + mm(subSz).toFixed(1) + 'px ' + FONT;
+    subSz = Math.min(subSz, subSz * (W - 2 * mm(M)) / c.measureText(sub).width); // บรรทัดยาว (พิกัด 2 แบบ) ย่อให้พอดีหน้า
+    text(sub, mm(M), mm(M + 9), subSz, false, 'left', '#333');
 
     var mmPerM = 1000 / o.scale;
     function drawBarNorth(y0) {
@@ -688,8 +713,15 @@
     }
     function drawNotes(y0) {
       var notes = [];
-      if (fo.grid) notes.push((geo ? 'เส้นละติจูด/ลองจิจูดเอียงเล็กน้อยเทียบกับกรอบ (กรอบหันตามทิศเหนือกริด) · ' : 'ช่องกริด 1 ช่อง = ' + (I * mmPerM).toFixed(1) + ' มม. · ') + 'พิมพ์ที่ 100% (ห้ามเลือก "พอดีหน้า/Fit to page") แล้ววัดแถบสเกลตรวจ');
-      if (fo.corners) notes.push('มุมล่างซ้าย ' + G.formatPoint(sw.lat, sw.lng, cf) + ' · มุมบนขวา ' + G.formatPoint(ne.lat, ne.lng, cf));
+      if (fo.grid) {
+        var full = 'พิมพ์ที่ 100% (ห้ามเลือก "พอดีหน้า/Fit to page") แล้ววัดแถบสเกลตรวจ';
+        var nG = 'เส้นละติจูด/ลองจิจูดเอียงเล็กน้อยเทียบกับกรอบ (กรอบหันตามทิศเหนือกริด)', nU = 'ช่องกริด 1 ช่อง = ' + (I * mmPerM).toFixed(1) + ' มม.';
+        if (cf2) {
+          notes.push(nU + ' · ' + full);
+          notes.push('ตัวเลขชิดกรอบ = กริด UTM/MGRS (กม.) · ตัวเลขวงนอก = ละติจูด/ลองจิจูด · ' + nG);
+        } else notes.push((geo ? nG : nU) + ' · ' + full);
+      }
+      if (fo.corners) [cf, cf2].forEach(function (f0) { if (f0) notes.push('มุมล่างซ้าย ' + G.formatPoint(sw.lat, sw.lng, f0) + ' · มุมบนขวา ' + G.formatPoint(ne.lat, ne.lng, f0)); });
       if (syn && fo.interval && world) notes.push('ระยะต่างเส้นชั้นความสูง ' + world.interval + ' ม. (เส้นหลักทุก ' + world.index + ' ม.) · ความสูงอ้างอิงจากระดับน้ำทะเลปานกลางสมมุติ');
       if (credit) {
         if (syn) notes.push('แผนที่สมมุติสร้างเพื่อการสอน ชื่อและสถานที่ทั้งหมดเป็นข้อมูลสมมุติ ไม่ใช่สถานที่จริง · รหัสแผนที่ ' + ((o.syn && o.syn.seed) | 0) + ' (' + (TrailSynMap._internal.PRESETS[o.syn.preset] || {}).name + ')');
@@ -798,12 +830,12 @@
   function renderKey(o, world, g, cf, mmMain, pxmmMain) {
     var dpi = Math.min(o.dpi, 150), pxmm = dpi / 25.4, wmm = 210, hmm = 297, pages = [];
     function mm(v) { return v * pxmm; }
-    var rows = TrailSynDraw.answerRows(world);
+    var cf2 = secondFmt(o), rows = TrailSynDraw.answerRows(world);
     rows.sort(function (a, b) { if (a.n && b.n) return a.n - b.n; if (a.n) return -1; if (b.n) return 1; return a.type < b.type ? -1 : a.type > b.type ? 1 : 0; });
     var kx = g.fw / world.nx, ky = g.fh / world.ny;
     function coord(gx, gy) {
       var E = g.E0 + (g.fx + gx * kx - g.cx) * g.mpp, N = g.N0 - (g.fy + gy * ky - g.cy) * g.mpp, ll = G.fromUTM(g.zone, g.north, E, N);
-      return G.formatPoint(ll.lat, ll.lng, cf);
+      return G.formatPoint(ll.lat, ll.lng, cf) + (cf2 ? ' · ' + G.formatPoint(ll.lat, ll.lng, cf2) : '');
     }
     var perPage = 50, nPages = Math.min(4, Math.max(1, Math.ceil(rows.length / perPage)));
     for (var pg = 0; pg < nPages; pg++) {
@@ -814,7 +846,7 @@
       function t(str, x, y, size, bold, align) { c.font = (bold ? '700 ' : '400 ') + mm(size).toFixed(1) + 'px ' + FONT; c.textAlign = align || 'left'; c.textBaseline = 'alphabetic'; c.fillStyle = '#000'; c.fillText(str, x, y); }
       t('เฉลย · ' + (o.title || 'แผนที่สมมุติ'), mm(12), mm(16), 6, true);
       t('แผนที่สมมุติ รหัส ' + ((o.syn.seed) | 0) + ' · ' + (TrailSynMap._internal.PRESETS[o.syn.preset] || {}).name + ' · มาตราส่วน 1:' + o.scale.toLocaleString('en-US') + ' · เส้นชั้นความสูงทุก ' + world.interval + ' ม. (หลักทุก ' + world.index + ' ม.)', mm(12), mm(22.5), 2.7);
-      t('หน้า ' + (pg + 1) + '/' + nPages + ' · พิกัดตามรูปแบบที่เลือก: ' + G.FORMAT_NAMES[cf] + ' · ความสูงเป็นเมตรเหนือระดับน้ำทะเลสมมุติ', mm(12), mm(27.5), 2.5);
+      t('หน้า ' + (pg + 1) + '/' + nPages + ' · พิกัดตามรูปแบบที่เลือก: ' + G.FORMAT_NAMES[cf] + (cf2 ? ' และ ' + G.FORMAT_NAMES[cf2] : '') + ' · ความสูงเป็นเมตรเหนือระดับน้ำทะเลสมมุติ', mm(12), mm(27.5), 2.5);
       var y = mm(36), cols = [[12, 'ที่'], [24, 'ประเภท'], [62, 'ชื่อ'], [110, 'พิกัด'], [182, 'ความสูง']];
       c.strokeStyle = '#000'; c.lineWidth = Math.max(1, mm(0.3)); c.beginPath(); c.moveTo(mm(10), y + mm(2)); c.lineTo(mm(200), y + mm(2)); c.stroke();
       cols.forEach(function (cc) { t(cc[1], mm(cc[0]), y, 2.8, true); });
@@ -961,6 +993,8 @@
       fld('แบบเส้นกริด', opts('pStyle', [['lines', 'เส้นเต็ม'], ['cross', 'กากบาทที่จุดตัด']], cfg.style)) +
       fld('รูปแบบพิกัด', '<select id="pFmt" style="' + INP + ';background:#fff">' +
         G.FORMATS.map(function (fm) { return '<option value="' + fm + '"' + (fm === cfg.cfmt ? ' selected' : '') + '>' + G.FORMAT_NAMES[fm] + '</option>'; }).join('') + '</select>') +
+      fld('พิมพ์พิกัดแบบที่ 2', '<select id="pFmt2" style="' + INP + ';background:#fff"></select>') +
+      '<div id="pDual">' + fld('เส้นแบบที่ 2', opts('pStyle2', [['lines', 'เส้นประเต็มแผ่น'], ['cross', 'กากบาทที่จุดตัด'], ['ticks', 'ขีดที่ขอบเท่านั้น']], cfg.grid2Style) + '<input type="color" id="pGrid2C" style="width:54px;height:36px;border:1px solid #ccc;border-radius:8px;flex:none">') + '</div>' +
       fld('ศูนย์กลางแผ่น', '<input type="text" id="pCenter" style="' + INP + '"><button type="button" class="btn alt" id="pCur" style="flex:none;padding:8px 10px">กลางจอ</button>') +
       '<div class="btnrow"><button type="button" class="btn" id="pPick">🗺 เลือกพื้นที่บนแผนที่ (กรอบตามกระดาษและมาตราส่วน)</button></div>' +
       fld('พื้นหลัง', opts('pBase', baseList, cfg.base)) +
@@ -984,25 +1018,39 @@
       '<p class="note">พื้นหลังภูมิประเทศ/ดาวเทียมต้องออนไลน์ หรือดาวน์โหลดพื้นที่นั้นไว้แล้ว ส่วนแผนที่กระดาษใช้ออฟไลน์ได้ (ต้องนำเข้าและปรับพิกัดไว้ที่ ★ พิเศษ ก่อน และศูนย์กลางแผ่นต้องอยู่ในพื้นที่ของแผนที่กระดาษ) ภาพถูกดัดให้ตรงกับกริด UTM จึงถูกต้องตามสเกล ' +
       'แผนที่สมมุติใช้ออฟไลน์ได้เต็มรูปแบบ ถ้าไม่ใส่ศูนย์กลางแผ่น แอพกำหนดพิกัดสมมุติให้ตามรหัสแผนที่ (ใส่เองได้ถ้าต้องการให้ตรงกับแบบฝึก) ' +
       'กระดาษใหญ่มาก (เช่น A1 A0) แอพลดความละเอียดอัตโนมัติให้พอดีกับหน่วยความจำของเครื่อง ถ้าต้องการคมกว่านี้ให้สร้างจากคอมพิวเตอร์ ' +
-      'รูปแบบพิกัด: MGRS/UTM ใช้เส้นกริด UTM (ตัวเลขเป็น กม. ปรับช่วงกริดได้) ส่วนองศา ลิปดา ฟิลิปดา / องศา ลิปดาทศนิยม / องศาทศนิยม จะพิมพ์เป็นเส้นละติจูด-ลองจิจูด ช่วงเส้นเลือกให้อัตโนมัติตามสเกล ' +
+      'รูปแบบพิกัด: MGRS/UTM ใช้เส้นกริด UTM (ตัวเลขเป็น กม. ปรับช่วงกริดได้) ส่วนองศา ลิปดา ฟิลิปดา / องศา ลิปดาทศนิยม / องศาทศนิยม จะพิมพ์เป็นเส้นละติจูด-ลองจิจูด ช่วงเส้นเลือกให้อัตโนมัติตามสเกล ถ้าเลือก "พิมพ์พิกัดแบบที่ 2" จะพิมพ์ทั้งสองแบบในแผ่นเดียว ' +
       'ถ้าพื้นที่ในแผนที่ลับ/หวงห้าม อย่าส่งไฟล์ออกนอกหน่วยงาน · พิมพ์ที่ขนาด 100% เสมอ</p>';
     box.innerHTML = h;
     $('pTitle').value = cfg.title;
     $('pCenter').value = cfg.center;
     $('pCW').value = cfg.cw; $('pCH').value = cfg.ch; $('pSC').value = cfg.scale;
     $('fQ').value = f('questions', '');
-    G.bindCoord($('pCenter'), $('pFmt'), $('pCur'), function () { return ctx.map().getCenter(); }, function (fm) { cfg.cfmt = fm; saveCfg(); });
+    G.bindCoord($('pCenter'), $('pFmt'), $('pCur'), function () { return ctx.map().getCenter(); }, function (fm) { cfg.cfmt = fm; fillFmt2(); saveCfg(); });
+    // แบบที่ 2: ให้เลือกเฉพาะอีกตระกูลหนึ่ง (MGRS/UTM ↔ องศา)
+    function fillFmt2() {
+      var g1 = isGeoFmt($('pFmt').value), had = !!cfg.cfmt2;
+      var list = G.FORMATS.filter(function (fm) { return isGeoFmt(fm) !== g1; });
+      if (had && list.indexOf(cfg.cfmt2) < 0) cfg.cfmt2 = list[0];
+      $('pFmt2').innerHTML = '<option value="">ไม่พิมพ์ (แบบเดียว)</option>' + list.map(function (fm) { return '<option value="' + fm + '">+ ' + G.FORMAT_NAMES[fm] + '</option>'; }).join('');
+      $('pFmt2').value = cfg.cfmt2 || '';
+      $('pDual').style.display = cfg.cfmt2 ? '' : 'none';
+    }
+    fillFmt2();
+    $('pFmt2').onchange = function () { cfg.cfmt2 = this.value; $('pDual').style.display = cfg.cfmt2 ? '' : 'none'; saveCfg(); };
+    $('pStyle2').onchange = function () { cfg.grid2Style = this.value; saveCfg(); };
+    $('pGrid2C').value = cfg.grid2Color || GRID2_COLOR;
+    $('pGrid2C').oninput = function () { cfg.grid2Color = this.value; saveCfg(); };
     $('pPick').onclick = function () {
       var sc = $('pScale').value === 'custom' ? parseInt($('pSC').value, 10) : parseInt($('pScale').value, 10);
       if (!(sc >= 500)) { ctx.toast('เลือกมาตราส่วนก่อน'); return; }
-      var o = { paper: $('pPaper').value, land: $('pLand').value === '1', cw: parseFloat($('pCW').value) || 210, ch: parseFloat($('pCH').value) || 297, scale: sc, center: $('pCenter').value.trim(), cfmt: $('pFmt').value };
+      var o = { paper: $('pPaper').value, land: $('pLand').value === '1', cw: parseFloat($('pCW').value) || 210, ch: parseFloat($('pCH').value) || 297, scale: sc, center: $('pCenter').value.trim(), cfmt: $('pFmt').value, cfmt2: $('pFmt2').value, grid: $('pGrid').value };
       pickArea(o, function (txt) { $('pCenter').value = txt; cfg.center = txt; saveCfg(); ctx.toast('ตั้งศูนย์กลางแผ่นแล้ว · กด "สร้าง"'); });
     };
     // สีกริด
     $('pGridC').value = cfg.gridColor || '#141414'; $('pLabC').value = cfg.labelColor || '#000000';
     $('pGridC').oninput = function () { cfg.gridColor = this.value; saveCfg(); };
     $('pLabC').oninput = function () { cfg.labelColor = this.value; saveCfg(); };
-    $('pColReset').onclick = function () { cfg.gridColor = ''; cfg.labelColor = ''; $('pGridC').value = '#141414'; $('pLabC').value = '#000000'; saveCfg(); };
+    $('pColReset').onclick = function () { cfg.gridColor = ''; cfg.labelColor = ''; cfg.grid2Color = ''; $('pGrid2C').value = GRID2_COLOR; $('pGridC').value = '#141414'; $('pLabC').value = '#000000'; saveCfg(); };
     // จุดที่ใส่เอง
     if (!Array.isArray(cfg.marks)) cfg.marks = [];
     $('mkNames').checked = cfg.marksName !== false;

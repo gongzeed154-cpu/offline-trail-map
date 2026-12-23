@@ -627,7 +627,7 @@
       TrailSym.list().forEach(function (s) {
         var q = P2(s.lat, s.lng);
         if (q[0] < fx - mm(6) || q[0] > fx + fw + mm(6) || q[1] < fy - mm(6) || q[1] > fy + fh + mm(6)) return;
-        TrailSym.draw(c, s.type, s.side, q[0], q[1], mm(9), s.label);
+        TrailSym.draw(c, s.type, s.side, q[0], q[1], mm(9), s.label, s);
         nsym++;
       });
     }

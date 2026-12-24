@@ -246,6 +246,13 @@
         if (!ok) { TrailExport.download({ name: safeName(p.name) + '.trailproj.json', mime: 'application/json', text: JSON.stringify(d) }); ctx.toast('ดาวน์โหลดไฟล์งานแล้ว (ดูในแอพไฟล์)'); }
       });
     }, false));
+    r2.appendChild(btn('ส่ง KMZ', function () {
+      var file;
+      try { file = { name: safeName(p.name) + '.kmz', mime: 'application/vnd.google-earth.kmz', blob: TrailKmz.build(projData(p.id)) }; } catch (e) { ctx.toast('สร้าง KMZ ไม่ได้: ' + e.message); return; }
+      TrailExport.share(file).then(function (ok) {
+        if (!ok) { TrailExport.download(file); ctx.toast('ดาวน์โหลด KMZ แล้ว (ดูในแอพไฟล์)'); }
+      });
+    }, false));
     r2.appendChild(btn('รวมเข้ากับ…', function () {
       var t = chooseProject(p.id, 'ย้ายข้อมูลทั้งหมดใน "' + p.name + '" ไปรวมกับงานหมายเลข:');
       if (!t) return;

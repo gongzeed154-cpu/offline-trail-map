@@ -402,6 +402,10 @@
     active: function () { return !!draw || !!edit; },
     items: function () { return items; }, label: function (x) { return label(x) || typeOf(x).name; },
     commit: external, zoomTo: zoomTo,
+    shapeOf: function (it) {
+      var s = shape(it), t = typeOf(it);
+      return { name: t.name, mode: t.mode, vol: !!t.vol, color: it.color || t.c, line: s.line, area: s.area, labels: s.labels, text: s.text };
+    },
     // สำหรับหน้าพิมพ์: รูปที่แสดงอยู่ พร้อมสีและจุดวางชื่อ (พิกัด [lng, lat])
     shapes: function () {
       return items.filter(function (it) { return visible(it) && it.pts && it.pts.length; }).map(function (it) {

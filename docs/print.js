@@ -10,7 +10,7 @@
   var FONT = '"Sarabun","Noto Sans Thai",-apple-system,sans-serif';
   var BARS = [[100, 25], [200, 50], [500, 100], [1000, 250], [2000, 500], [2500, 500], [4000, 1000], [5000, 1000], [8000, 2000], [10000, 2000], [20000, 5000], [25000, 5000], [40000, 10000], [50000, 10000]];
 
-  var cfg = { title: 'แบบฝึกอ่านพิกัดกริด', paper: 'A4', land: false, scale: 50000, grid: 'auto', style: 'lines', center: '', cfmt: 'mgrs', base: 'none', fade: 55, sym: true, routes: true, dpi: 150, cw: 210, ch: 297, scaleCustom: 0, foot: {}, syn: null, color: 'color', gridColor: '', labelColor: '', marks: [], marksName: true, cfmt2: '', grid2Style: 'lines', grid2Color: '' };
+  var cfg = { title: 'แบบฝึกอ่านพิกัดกริด', paper: 'A4', land: false, scale: 50000, grid: 'auto', style: 'lines', center: '', cfmt: 'mgrs', base: 'none', fade: 55, sym: true, routes: true, dpi: 150, cw: 210, ch: 297, scaleCustom: 0, foot: {}, syn: null, color: 'color', gridColor: '', labelColor: '', marks: [], marksName: true, cfmt2: '', grid2Style: 'lines', grid2Color: '', graphics: true };
   var ctx = null;
   var last = null;
   var busy = false;
@@ -386,6 +386,22 @@
     if (nNotes) rows.push({ h: nNotes * 3.4 + 1.2, draw: function (y) { drawNotes(y); } });
     var legendCols = Math.max(1, Math.floor(contentWmm / 52)), legendCount = syn && fo.legend ? TrailSynDraw.legend(o, null).length : 0;
     if (legendCount) rows.push({ h: 7 + Math.ceil(legendCount / legendCols) * 5.4, draw: function (y) { drawLegend(y); } });
+    // กราฟิกยุทธวิธี: ทำคำอธิบายเฉพาะชนิด/สีที่อยู่ในพื้นที่แผ่น
+    var gfx = o.graphics !== false && root.TrailTac ? TrailTac.shapes() : [];
+    var gc = o.center ? G.parsePoint(o.center) : null;
+    if (!gc && !syn) { var mc1 = ctx.map().getCenter(); gc = { lat: mc1.lat, lng: mc1.lng }; }
+    if (gfx.length && gc) {
+      var ug = G.toUTM(gc.lat, gc.lng), hx = wmm / 2 * o.scale / 1000, hy = hmm / 2 * o.scale / 1000; // ครึ่งด้านแผ่น (เมตร)
+      gfx = gfx.filter(function (g0) {
+        var us = (g0.line || g0.labels).map(function (p) { return G.toUTM(p[1], p[0], ug.zone); });
+        var es = us.map(function (u) { return u.e; }), ns = us.map(function (u) { return u.n; });
+        return Math.max.apply(null, es) >= ug.e - hx && Math.min.apply(null, es) <= ug.e + hx && Math.max.apply(null, ns) >= ug.n - hy && Math.min.apply(null, ns) <= ug.n + hy;
+      });
+    }
+    var gkeys = [], gseen = {};
+    if (fo.tacKey !== false) gfx.forEach(function (g0) { var k0 = g0.type + g0.color; if (!gseen[k0]) { gseen[k0] = 1; gkeys.push(g0); } });
+    var gcols = Math.max(1, Math.floor(contentWmm / 62));
+    if (gkeys.length) rows.push({ h: 7 + Math.ceil(gkeys.length / gcols) * 5.4, draw: function (y) { drawTacKey(y); } });
     var qs = String(fo.questions || '').split('\n').map(function (t) { return t.trim().replace(/^[0-9๐-๙]+\s*[.)\-:]\s*/, ''); }).filter(Boolean), qLines = [], qH = 0; // ตัดเลขข้อที่ผู้ใช้พิมพ์มาเอง แอพใส่เลขข้อให้
     qs.forEach(function (q, i) { var ls = wrap((i + 1) + '. ' + q, 3, contentWmm - 2); qLines.push(ls); qH += ls.length * 4.3 + (fo.answerLines ? 8.5 : 1.8); });
     if (qs.length) rows.push({ h: qH + 6, draw: function (y) { drawQuestions(y); } });
@@ -604,13 +620,14 @@
         c.stroke();
       });
     }
+    drawTactical();
     // สัญลักษณ์ทหาร
     var nsym = 0;
     if (!syn && o.sym && root.TrailSym) {
       TrailSym.list().forEach(function (s) {
         var q = P2(s.lat, s.lng);
         if (q[0] < fx - mm(6) || q[0] > fx + fw + mm(6) || q[1] < fy - mm(6) || q[1] > fy + fh + mm(6)) return;
-        TrailSym.draw(c, s.type, s.side, q[0], q[1], mm(9), s.label);
+        TrailSym.draw(c, s.type, s.side, q[0], q[1], mm(9), s.label, s);
         nsym++;
       });
     }
@@ -733,6 +750,87 @@
         else if (o.base === 'paper') notes.push('พื้นหลัง: แผนที่กระดาษที่นำเข้า (ความแม่นยำขึ้นกับการปรับพิกัด)');
       }
       notes.forEach(function (n, i) { text(n, fx, y0 + mm(2.6 + i * 3.4), 2.2, false, 'left', '#333'); });
+    }
+    function gfxColor(col) { return o.color === 'bw' ? '#000' : col; }
+    // ส่วนของเส้นที่อยู่ในกรอบ (เว้นขอบ) ใช้วางชื่อ เมื่อปลายเส้นอยู่นอกแผ่น
+    function clipLine(q) {
+      var x0 = fx + mm(5), y0 = fy + mm(4), x1 = fx + fw - mm(5), y1 = fy + fh - mm(4), out = [];
+      for (var i = 1; i < q.length; i++) {
+        var ax = q[i - 1][0], ay = q[i - 1][1], dx = q[i][0] - ax, dy = q[i][1] - ay, t0 = 0, t1 = 1, ok = true;
+        [[-dx, ax - x0], [dx, x1 - ax], [-dy, ay - y0], [dy, y1 - ay]].forEach(function (pq) {
+          if (!pq[0]) { if (pq[1] < 0) ok = false; return; }
+          var r = pq[1] / pq[0];
+          if (pq[0] < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+        });
+        if (ok && t0 <= t1) out.push([ax + dx * t0, ay + dy * t0], [ax + dx * t1, ay + dy * t1]);
+      }
+      return out;
+    }
+    function drawTactical() {
+      c.save(); c.lineJoin = 'round'; c.lineCap = 'butt';
+      var shown = gfx.map(function (g0) { return { g: g0, q: g0.line ? g0.line.map(function (p) { return P2(p[1], p[0]); }) : null }; });
+      shown.forEach(function (s) { // พื้นที่: ระบายจาง
+        if (!s.g.area || o.color === 'bw') return;
+        c.beginPath(); s.q.forEach(function (p, i) { if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); });
+        c.globalAlpha = 0.07; c.fillStyle = s.g.color; c.fill(); c.globalAlpha = 1;
+      });
+      // คำอธิบายเอาเฉพาะรูปที่เข้ามาในกรอบแผนที่จริง
+      var on = {};
+      shown.forEach(function (s) {
+        var q = s.q || s.g.labels.map(function (p) { return P2(p[1], p[0]); });
+        var xs = q.map(function (p) { return p[0]; }), ys = q.map(function (p) { return p[1]; });
+        if (Math.max.apply(null, xs) >= fx && Math.min.apply(null, xs) <= fx + fw && Math.max.apply(null, ys) >= fy && Math.min.apply(null, ys) <= fy + fh) on[s.g.type + s.g.color] = 1;
+      });
+      gkeys = gkeys.filter(function (g0) { return on[g0.type + g0.color]; });
+      shown.forEach(function (s) {
+        if (!s.q) return;
+        function path() { c.beginPath(); s.q.forEach(function (p, i) { if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); }); }
+        path(); c.setLineDash([]); c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = mm(1.5); c.stroke();
+        path(); c.setLineDash(s.g.dash ? [mm(3), mm(1.6)] : []); c.strokeStyle = gfxColor(s.g.color); c.lineWidth = mm(0.7); c.stroke();
+        c.setLineDash([]);
+      });
+      c.font = '700 ' + mm(3).toFixed(1) + 'px ' + FONT; c.textAlign = 'center'; c.textBaseline = 'middle';
+      shown.forEach(function (s) {
+        var g0 = s.g, col = gfxColor(g0.color), pts = g0.labels.map(function (p) { return P2(p[1], p[0]); });
+        function inside(p) { return p[0] >= fx && p[0] <= fx + fw && p[1] >= fy && p[1] <= fy + fh; }
+        if (g0.mode === 'point') {
+          if (!inside(pts[0])) return;
+          c.beginPath(); c.arc(pts[0][0], pts[0][1], mm(1.4), 0, 7); c.fillStyle = col; c.fill(); c.lineWidth = mm(0.5); c.strokeStyle = '#fff'; c.stroke();
+          pts = [[pts[0][0], pts[0][1] + mm(3.8)]];
+        } else if (!g0.area && !pts.every(inside)) {
+          var cl2 = clipLine(s.q);
+          if (!cl2.length) return;
+          pts = g0.type === 'pl' ? [cl2[0], cl2[cl2.length - 1]] : [cl2[Math.floor(cl2.length / 2)]];
+        }
+        if (!g0.text) return;
+        var hw = c.measureText(g0.text).width / 2 + mm(1);
+        pts.forEach(function (p) {
+          if (g0.area && !inside(p)) return;
+          var x = cl01(p[0], fx + hw, fx + fw - hw), y = cl01(p[1] - (g0.type === 'pl' || g0.type === 'line' ? mm(2.6) : 0), fy + mm(2.5), fy + fh - mm(2.5));
+          c.lineWidth = mm(1); c.strokeStyle = '#fff'; c.strokeText(g0.text, x, y); c.fillStyle = col; c.fillText(g0.text, x, y);
+        });
+      });
+      c.restore();
+    }
+    function drawTacKey(y0) {
+      if (!gkeys.length) return;
+      text('คำอธิบายกราฟิก', fx, y0 + mm(3), 2.9, true, 'left');
+      var colW = contentWmm / gcols;
+      c.save();
+      gkeys.forEach(function (g0, i) {
+        var x = fx + mm((i % gcols) * colW), y = y0 + mm(7 + Math.floor(i / gcols) * 5.4) - mm(0.2), col = gfxColor(g0.color);
+        c.strokeStyle = col; c.fillStyle = col; c.lineWidth = mm(0.6); c.setLineDash(g0.dash ? [mm(1.5), mm(0.8)] : []);
+        c.beginPath();
+        if (g0.mode === 'point') { c.arc(x + mm(3.5), y, mm(1.3), 0, 7); c.fill(); }
+        else if (g0.mode === 'area') c.strokeRect(x + mm(0.5), y - mm(1.8), mm(6), mm(3.6));
+        else if (g0.mode === 'arrow') { [[0, -0.9], [5, -0.9], [5, -1.9], [7.2, 0], [5, 1.9], [5, 0.9], [0, 0.9]].forEach(function (p, k) { if (k) c.lineTo(x + mm(p[0]), y + mm(p[1])); else c.moveTo(x + mm(p[0]), y + mm(p[1])); }); c.stroke(); }
+        else { c.moveTo(x, y); c.lineTo(x + mm(7), y); c.stroke(); }
+        c.setLineDash([]);
+        var side = g0.mode === 'area' ? '' : g0.color === '#1e63ff' ? ' · ฝ่ายเรา' : g0.color === '#e5191b' ? ' · ข้าศึก' : '';
+        c.font = '400 ' + mm(2.3).toFixed(1) + 'px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = '#111';
+        c.fillText(g0.name + side, x + mm(9), y);
+      });
+      c.restore();
     }
     function drawLegend(y0) {
       var entries = TrailSynDraw.legend(o, world), colW = contentWmm / legendCols;
@@ -1094,6 +1192,7 @@
         chk('fKey', 'สร้างหน้าเฉลย (รายการและพิกัดของสิ่งที่ปรากฏ)', 'ใช้คู่กับ "หมายเลขกำกับจุดสำคัญ" ได้', f('key', true)) + '</div>' : '') +
       chk('fStudent', 'ช่องชื่อ-สกุล ชั้น เลขที่ วันที่ คะแนน', '', f('student', false)) +
       '<div class="field" style="align-items:flex-start"><label style="flex:0 0 96px">โจทย์/คำถาม<br><small style="color:#777">1 บรรทัด = 1 ข้อ</small></label><textarea id="fQ" rows="4" style="' + INP + ';font-family:inherit"></textarea></div>' +
+      chk('fTac', 'คำอธิบายกราฟิก (เฉพาะชนิดที่อยู่ในแผ่น)', '', f('tacKey', true)) +
       chk('fAns', 'เว้นเส้นให้เขียนคำตอบใต้โจทย์แต่ละข้อ', '', f('answerLines', false)) + '</details>';
 
     var h = fld('ชื่อแผ่น', '<input type="text" id="pTitle" style="' + INP + '">') +
@@ -1116,6 +1215,7 @@
       '<div id="pRealOpts">' + fld('ความเข้มภาพ', '<input type="range" id="pFade" min="20" max="100" step="5" style="flex:1"><span id="pFadeV" style="flex:0 0 40px;text-align:right"></span>') +
       '<label class="opt"><input type="checkbox" id="pSym"><span>วางสัญลักษณ์ทหารและหมุดที่ปักไว้<small>เฉพาะงานที่ติ๊กแสดงอยู่</small></span></label>' +
       '<label class="opt"><input type="checkbox" id="pRoutes"><span>วาดเส้นทางที่แสดงอยู่</span></label></div>' +
+      '<label class="opt"><input type="checkbox" id="pTac"><span>พิมพ์กราฟิก (PL, AXIS, OBJ, NAI/TAI) ที่แสดงอยู่</span></label>' +
       '<details id="pMarksBox" style="margin:8px 0"><summary style="font-weight:600;padding:6px 0">จุดและสัญลักษณ์ที่ใส่เอง (กรอกพิกัด)</summary>' +
       fld('พิกัด', '<input type="text" id="mkPt" placeholder="MGRS / UTM / องศา เช่น 47P PR 005 570" style="' + INP + '"><button type="button" class="btn alt" id="mkCur" style="flex:none;padding:8px 10px">กลางจอ</button>') +
       fld('ชื่อ', '<input type="text" id="mkName" placeholder="เช่น จุดนัดพบ, เป้า 1" style="' + INP + '">') +
@@ -1195,7 +1295,7 @@
     };
     $('mkClr').onclick = function () { if (cfg.marks.length && confirm('ลบจุดทั้งหมด ' + cfg.marks.length + ' จุด?')) { cfg.marks = []; saveCfg(); renderMarks(); } };
     $('pFade').value = cfg.fade; $('pFadeV').textContent = cfg.fade + '%';
-    $('pSym').checked = cfg.sym; $('pRoutes').checked = cfg.routes;
+    $('pSym').checked = cfg.sym; $('pRoutes').checked = cfg.routes; $('pTac').checked = cfg.graphics !== false;
     $('pFade').oninput = function () { $('pFadeV').textContent = this.value + '%'; };
     if (hasSyn) {
       $('sSeed').value = sy.seed; $('sRelief').value = Math.round(sy.reliefMul * 100); $('sReliefV').textContent = Math.round(sy.reliefMul * 100) + '%'; $('sBase').value = sy.baseElev;
@@ -1232,8 +1332,8 @@
       cfg.scale = sc;
       cfg.grid = $('pGrid').value; cfg.style = $('pStyle').value;
       cfg.center = $('pCenter').value.trim(); cfg.base = $('pBase').value; cfg.fade = parseInt($('pFade').value, 10);
-      cfg.sym = $('pSym').checked; cfg.routes = $('pRoutes').checked; cfg.dpi = parseInt($('pDpi').value, 10); cfg.color = $('pColor').value;
-      cfg.foot = { bar: $('fBar').checked, north: $('fNorth').checked, grid: $('fGrid').checked, corners: $('fCorners').checked, credit: $('fCredit').checked, student: $('fStudent').checked, questions: $('fQ').value, answerLines: $('fAns').checked };
+      cfg.sym = $('pSym').checked; cfg.routes = $('pRoutes').checked; cfg.graphics = $('pTac').checked; cfg.dpi = parseInt($('pDpi').value, 10); cfg.color = $('pColor').value;
+      cfg.foot = { bar: $('fBar').checked, north: $('fNorth').checked, grid: $('fGrid').checked, corners: $('fCorners').checked, credit: $('fCredit').checked, student: $('fStudent').checked, questions: $('fQ').value, answerLines: $('fAns').checked, tacKey: $('fTac').checked };
       if (hasSyn) {
         cfg.foot.interval = $('fInterval').checked; cfg.foot.legend = $('fLegend').checked; cfg.foot.key = $('fKey').checked;
         var layers = {}; Array.prototype.forEach.call(box.querySelectorAll('[data-l]'), function (cb) { layers[cb.getAttribute('data-l')] = cb.checked; });

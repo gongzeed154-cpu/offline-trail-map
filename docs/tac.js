@@ -13,6 +13,7 @@
     obj: { name: 'ที่หมาย (OBJ)', pre: 'OBJ ', mode: 'area', c: '#111111' },
     nai: { name: 'พื้นที่ NAI', pre: 'NAI ', mode: 'area', c: '#8e24aa', dash: true },
     tai: { name: 'พื้นที่ TAI', pre: 'TAI ', mode: 'area', c: '#e5191b', dash: true },
+    air: { name: 'เขต 3 มิติ (อากาศยาน/UAV)', pre: '', mode: 'area', c: '#ff7a00', vol: true },
     kt: { name: 'จุดภูมิประเทศสำคัญ (KT)', pre: 'KT ', mode: 'point', c: '#8d4a0b' },
     line: { name: 'เส้นทั่วไป', pre: '', mode: 'line', c: '#e5191b' },
     area: { name: 'พื้นที่ทั่วไป', pre: '', mode: 'area', c: '#1e63ff' }
@@ -90,9 +91,10 @@
     var out = side(1).concat([[neck[0] + nx * w, neck[1] + ny * w], tip, [neck[0] - nx * w, neck[1] - ny * w]], side(-1).reverse());
     return out.map(f.from);
   }
+  function heights(it) { return it.lo + '–' + it.hi + ' ม.'; }
   // รูปที่ใช้วาด: { line, area, labels: [จุด], text }
   function shape(it) {
-    var t = typeOf(it), p = it.pts, o = { line: null, area: false, labels: [], text: label(it) };
+    var t = typeOf(it), p = it.pts, o = { line: null, area: false, labels: [], text: (label(it) + (t.vol ? ' (' + heights(it) + ')' : '')).trim() };
     if (t.mode === 'point') { o.labels = [p[0]]; return o; }
     if (t.mode === 'area') {
       o.area = true;
@@ -121,6 +123,7 @@
     m.addSource('tac', { type: 'geojson', data: fc() });
     m.addSource('tac-draft', { type: 'geojson', data: fc() });
     var geom = function (g) { return ['==', ['geometry-type'], g]; };
+    m.addLayer({ id: 'tac-vol', type: 'fill-extrusion', source: 'tac', filter: ['all', geom('Polygon'), ['has', 'hi']], paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'lo'], 'fill-extrusion-height': ['get', 'hi'], 'fill-extrusion-opacity': 0.35, 'fill-extrusion-vertical-gradient': false } });
     m.addLayer({ id: 'tac-fill', type: 'fill', source: 'tac', filter: geom('Polygon'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': ['case', ['get', 's'], 0.2, 0.07] } });
     m.addLayer({ id: 'tac-halo', type: 'line', source: 'tac', filter: geom('LineString'), layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['case', ['get', 's'], '#ffe100', '#ffffff'], 'line-width': ['case', ['get', 's'], 9, 5.5], 'line-opacity': 0.85 } });
     m.addLayer({ id: 'tac-line', type: 'line', source: 'tac', filter: ['all', geom('LineString'), ['!', ['get', 'd']]], layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 3 } });
@@ -137,7 +140,11 @@
     items.filter(visible).forEach(function (it) {
       if (!it.pts || !it.pts.length) return;
       var s = shape(it), c = it.color || typeOf(it).c, on = it.id === sel, pt = typeOf(it).mode === 'point';
-      if (s.area) f.push(feat({ id: it.id, c: c, s: on }, 'Polygon', [s.line]));
+      if (s.area) {
+        var pr = { id: it.id, c: c, s: on };
+        if (typeOf(it).vol) { pr.lo = +it.lo; pr.hi = +it.hi; }
+        f.push(feat(pr, 'Polygon', [s.line]));
+      }
       if (s.line) f.push(feat({ id: it.id, c: c, s: on, d: !!typeOf(it).dash }, 'LineString', s.line));
       s.labels.forEach(function (q) { if (s.text || pt) f.push(feat({ id: it.id, c: c, s: on, p: pt, n: s.text }, 'Point', q)); });
     });
@@ -197,7 +204,7 @@
   function cancelDraw() { draw = null; drawDraft(); bar(); }
   function nextName(type) {
     var n = items.filter(function (x) { return x.type === type && mine(x); }).length + 1;
-    return TYPES[type].pre ? String(n) : '';
+    return TYPES[type].pre || TYPES[type].vol ? String(n) : '';
   }
   function finishDraw() {
     if (!draw) return;
@@ -205,6 +212,7 @@
     if (draw.pts.length < (circ ? 2 : need(draw.mode))) { ctx.toast('ยังวางจุดไม่พอ'); return; }
     var it = { id: uid(), type: draw.type, mode: draw.mode, name: nextName(draw.type), pts: draw.pts, color: TYPES[draw.type].c, proj: root.TrailProj ? TrailProj.active() : 'default', show: true };
     if (draw.mode === 'arrow') it.w = widthFor(it.pts);
+    if (TYPES[it.type].vol) { it.lo = 50; it.hi = 150; it.name = 'UAV ' + it.name; }
     remember(); items.push(it);
     if (root.TrailProj) TrailProj.reveal(it.proj);
     draw = null; sel = it.id; drawDraft(); bar(); changed();
@@ -343,6 +351,19 @@
       w.onchange = function () { var v = +w.value; if (v >= 10) mutate(function () { it.w = v; }); };
       b.appendChild(field('กว้าง (ม.)', w));
     }
+    if (t.vol) {
+      [['lo', 'ล่าง (ม.)'], ['hi', 'บน (ม.)']].forEach(function (k) {
+        var h = el('input', nm.style.cssText); h.type = 'number'; h.min = 0; h.step = 10; h.inputMode = 'numeric'; h.value = it[k[0]]; h.dataset.k = k[0];
+        h.onchange = function () {
+          var v = Math.round(+h.value), lo = k[0] === 'lo' ? v : it.lo, hi = k[0] === 'hi' ? v : it.hi;
+          if (h.value === '' || !(lo >= 0 && hi > lo && hi <= 20000)) { ctx.toast('ความสูงบนต้องมากกว่าล่าง (0–20000 ม.)'); h.value = it[k[0]]; return; }
+          mutate(function () { it[k[0]] = v; });
+        };
+        b.appendChild(field(k[1], h));
+      });
+      b.appendChild(el('div', 'font-size:12px;color:#777', 'ความสูงวัดจากพื้นดิน (ไม่ใช่จากระดับน้ำทะเล)'));
+      b.appendChild(btnRow([barBtn('ดูแบบ 3 มิติ', function () { view3d(it); })]));
+    }
     b.appendChild(check('ล็อก (กันลากพลาด)', !!it.lock, function (v) { mutate(function () { it.lock = v; }); }));
     b.appendChild(btnRow([
       barBtn('✓ เสร็จ', function () { sel = null; refresh(); ctx.closeSheet(); }, true),
@@ -350,6 +371,13 @@
       barBtn('ลบ', function () { if (it.lock) { ctx.toast('รูปนี้ล็อกอยู่ เอาเครื่องหมาย "ล็อก" ออกก่อนลบ'); return; } mutate(function () { items = items.filter(function (x) { return x !== it; }); }); sel = null; renderSheet(b); ctx.toast('ลบแล้ว · กด ↶ เพื่อเอาคืน'); }),
       barBtn('＋ วาดรูปใหม่', function () { sel = null; refresh(); renderSheet(b); })
     ]));
+  }
+  // เอียงแผนที่ดูความสูง (เปิดภูมิประเทศ 3 มิติให้เอง)
+  function view3d(it) {
+    ctx.view3d();
+    zoomTo(it);
+    ctx.map().once('moveend', function () { ctx.map().easeTo({ pitch: 60, duration: 600 }); });
+    ctx.toast('ลากสองนิ้วเพื่อหมุนและเอียง · กดปุ่ม 3D เพื่อออกจากมุมมองนี้');
   }
   function fmtLen(m) { return m >= 1000 ? (m / 1000).toFixed(2) + ' กม.' : Math.round(m) + ' ม.'; }
   function zoomTo(it) {

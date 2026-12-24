@@ -235,6 +235,7 @@
     });
     TrailTac.init({
       map: function () { return map; }, toast: toast, closeSheet: closeSheet,
+      view3d: function () { if (!TrailView3D.active()) TrailView3D.enterTilt(); closeSheet(); },
       openSheet: function (k) { if (sheetKind) closeSheet(); openSheet(k); }
     });
     TrailNav.init({

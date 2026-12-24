@@ -12,6 +12,8 @@ var SHELL_FILES = [
   './plate.js',
   './lensatic.js',
   './paper.js',
+  './gtiff.js',
+  './lib/geotiff.js',
   './route.js',
   './export.js',
   './nav.js',

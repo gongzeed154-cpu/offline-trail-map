@@ -307,7 +307,7 @@
   /* ---------- แผงหมวดพิเศษ ---------- */
   function renderSheet(body) {
     getAll().then(function (list) {
-      var h = '<h4>แผนที่กระดาษ (นำเข้าจากรูป)</h4>';
+      var h = '<h4>แผนที่ที่นำเข้า (รูปถ่าย · สแกน · GeoTIFF)</h4>';
       if (!list.length) h += '<p class="note">ยังไม่มีแผนที่ที่นำเข้า ถ่ายรูปหรือสแกนแผนที่กระดาษ 1:50,000 แล้วกด "นำเข้า" รูปจะถูกเก็บไว้ในเครื่องนี้เท่านั้น</p>';
       list.forEach(function (r) {
         h += '<div class="prow" data-id="' + r.id + '">' +
@@ -319,7 +319,27 @@
         '<input type="file" id="pfile" accept="image/*" hidden>' +
         '<p class="note">เลือกรูป → แตะ 4 มุมของกรอบแผนที่ (NW, NE, SE, SW) → กรอกพิกัดภูมิศาสตร์ของกรอบ (พิมพ์อยู่ที่มุมแผ่น) ' +
         'รูปจะถูกดัดให้ตรงตามพิกัดและวางทับแผนที่ได้ ใช้ร่วมกับตารางกริดและแผ่นวัดมุมได้ ความแม่นยำขึ้นกับการแตะมุมให้ตรง</p>';
+      h += '<h4>นำเข้าไฟล์ GeoTIFF (วางตามพิกัดอัตโนมัติ)</h4>' +
+        '<div class="field"><label>ระบบพิกัด</label><select id="gcrs" style="flex:1;min-width:0;font-size:16px;padding:8px">' +
+        TrailGTiff.CHOICES.map(function (x) { return '<option value="' + x[0] + '">' + x[1] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="btnrow"><button class="btn" id="gimport">นำเข้า GeoTIFF</button></div>' +
+        '<input type="file" id="gfile" accept=".tif,.tiff,image/tiff" hidden><p class="note" id="gstat">ระวางแผนที่ ภาพถ่ายทางอากาศ หรือ DEM (แสดงเป็นภาพเทา) · ภาพใหญ่กว่า 4096 จุดจะถูกย่อ · ไฟล์อยู่ในเครื่องเท่านั้น</p>';
       body.innerHTML = h;
+      var gfile = body.querySelector('#gfile'), gbtn = body.querySelector('#gimport'), gstat = body.querySelector('#gstat');
+      gbtn.onclick = function () { gfile.value = ''; gfile.click(); };
+      gfile.onchange = function () {
+        var f = gfile.files && gfile.files[0];
+        if (!f) return;
+        gbtn.disabled = true;
+        TrailGTiff.read(f, +body.querySelector('#gcrs').value, function (t) { gstat.textContent = t; }).then(function (rec) {
+          return put(rec).then(function () {
+            show(rec);
+            ctx.map().fitBounds([[rec.box.w, rec.box.s], [rec.box.e, rec.box.n]], { padding: 20, duration: 800 });
+            ctx.toast('นำเข้าแล้ว: ' + rec.name + ' · ' + rec.crs + (rec.scaled ? ' · ย่อภาพให้พอดีกับมือถือ' : ''));
+            renderSheet(body);
+          });
+        }).catch(function (e) { gbtn.disabled = false; gstat.textContent = (e && e.message) || 'นำเข้าไม่สำเร็จ'; ctx.toast(gstat.textContent); });
+      };
       Array.prototype.forEach.call(body.querySelectorAll('.prow'), function (row) {
         var id = row.getAttribute('data-id');
         var rec = list.filter(function (r) { return r.id === id; })[0];
